@@ -182,10 +182,10 @@ During re-resolution it hits `npm.pkg.github.com` for `@microsoft/*` packages.
 - On Linux: pac binary needs execute permissions — `CliLocator.ts` sets them via `chmod`
 
 ### Task fails: "No compatible Node.js version available for host execution. Handler type: Node20_1HandlerData"
-**Source:** GitHub #1530
+**Source:** GitHub #1530, IcM 921166343
 **Cause:** The agent has no runner for any handler the task declares. The `pipelines-agent` package ships without Node 20, so a task that declares only `Node20_1` + `Node16` fails before it starts.
 **Fix:** Every `task.json` declares a `Node24` handler; agents 4.265.1+ pick it over `Node20_1`.
-**Workaround on extension versions without the fix:** set `AGENT_RESTRICT_EOL_NODE_VERSIONS=true` as a pipeline variable or agent environment variable, so the agent runs Node 20 handlers on Node 24.
+**Workaround on extension versions without the fix:** set `AGENT_RESTRICT_EOL_NODE_VERSIONS=true` at pipeline scope (so every job inherits it) or as an agent environment variable, so the agent runs Node 20 handlers on Node 24. This moves every Node 6/10/16/20 task in the job to Node 24, not just PP-BT tasks, so other tasks that call APIs removed in Node 24 can start failing.
 
 ### Task fails: "auth create failed" or authentication errors
 **Layer:** cli-wrapper `authenticate.ts` or pac CLI auth
