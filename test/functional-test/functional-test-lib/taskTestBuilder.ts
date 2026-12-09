@@ -1,4 +1,4 @@
-import { pathExistsSync, createReadStream, readdirSync, emptyDirSync, ensureDirSync, existsSync } from 'fs-extra';
+import { pathExistsSync, createReadStream, readdirSync, emptyDirSync, ensureDirSync, existsSync, moveSync, readJsonSync, writeJsonSync } from 'fs-extra';
 import path = require('path');
 import os = require('os');
 import unzip = require('unzip-stream');
@@ -9,6 +9,8 @@ const debug = Debug('taskTest:builder');
 const packageNamePrefix = 'microsoft-IsvExpTools.PowerPlatform-BuildTools-EXPERIMENTAL-';
 const packageExtenstion = '.vsix';
 const testTempDir = 'pp-bt-test';
+// maps each task's folder in the .vsix (e.g. /tasks/whoami/whoami-v2) to its installed folder
+export const taskLocationsFile = 'task-locations.json';
 
 export const enum AuthTypes {
   Legacy = "PowerPlatformEnvironment",
@@ -97,7 +99,10 @@ export class TaskTestBuilder {
     debug(`Unzipping ${packageToTest} to ${this.taskRootPath}...`);
     createReadStream(packageToTest)
       .pipe(unzip.Extract({ path: this.taskRootPath }))
-      .on("close", callBack.bind(this))
+      .on("close", () => {
+        installTasksLikeAgent(this.taskRootPath);
+        callBack.call(this);
+      })
       .on("error", (error: any) => {
         throw new Error(`Failed to extract ${packageToTest} to ${this.taskRootPath}: error: ${error}`);
       });
@@ -108,4 +113,28 @@ export class TaskTestBuilder {
     emptyDirSync(this.taskRootPath);
   }
 
+}
+
+/**
+ * Moves the tasks extracted from the .vsix into the agent's task cache layout,
+ * <root>/_work/_tasks/<name>_<id>/<version>. Tasks only accept a PAC CLI that the Tool Installer
+ * placed in that same cache (see validatePacPath in src/host/BuildToolsRunnerParams.ts).
+ */
+export function installTasksLikeAgent(root: string): void {
+  const extractedTasks = path.join(root, 'tasks');
+  const taskCache = path.join(root, '_work', '_tasks');
+  const locations: { [vsixFolder: string]: string } = {};
+  for (const task of readdirSync(extractedTasks)) {
+    for (const folder of readdirSync(path.join(extractedTasks, task))) {
+      const source = path.join(extractedTasks, task, folder);
+      if (!existsSync(path.join(source, 'task.json'))) {
+        continue;
+      }
+      const { name, id, version } = readJsonSync(path.join(source, 'task.json'));
+      const target = path.join(taskCache, `${name}_${id}`, `${version.Major}.${version.Minor}.${version.Patch}`);
+      moveSync(source, target);
+      locations[`/tasks/${task}/${folder}`] = target;
+    }
+  }
+  writeJsonSync(path.join(root, taskLocationsFile), locations, { spaces: 2 });
 }

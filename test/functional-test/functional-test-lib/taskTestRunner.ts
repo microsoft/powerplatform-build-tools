@@ -1,7 +1,9 @@
 import * as cp from 'child_process';
+import { readJsonSync } from 'fs-extra';
 import path = require('path');
 import process = require('process');
 import * as Debug from 'debug';
+import { taskLocationsFile } from './taskTestBuilder';
 const debug = Debug('taskTest:runner');
 const logStdout = Debug('taskTest:runner:stdout');
 
@@ -38,13 +40,13 @@ export class TaskRunner {
 
   runTask(): TaskResult {
     debug('%h', `Running task: ${this.taskInfo.name}...`);
-    const normalizedTaskPath = this.normalizeAbsoluteTaskPath()
+    const taskPath = this.resolveInstalledTaskPath();
 
     if (this.taskInfo.inputVariables)
       this.setInputVariables(this.taskInfo.inputVariables);
 
-    debug(`Executing task from path: ${normalizedTaskPath}`);
-    this.taskResult = cp.spawnSync('node', [normalizedTaskPath], { encoding: 'utf-8', cwd: this.taskDirectory });
+    debug(`Executing task from path: ${taskPath}`);
+    this.taskResult = cp.spawnSync('node', [taskPath], { encoding: 'utf-8', cwd: this.taskDirectory, env: this.taskEnvironment(taskPath) });
     //console.debug(this.taskResult.stdout);
     this.validateTaskRun();
     const envVar = this.setOutputEnvironmentVariables();
@@ -55,8 +57,27 @@ export class TaskRunner {
     return { processResult: this.taskResult, outputEnvironmentVariable: envVar };
   }
 
-  private normalizeAbsoluteTaskPath() {
-    return (path.join(this.taskDirectory, this.taskInfo.path)).replace(/\\/g, '/');
+  private resolveInstalledTaskPath(): string {
+    const locations = readJsonSync(path.join(this.taskDirectory, taskLocationsFile));
+    const taskPath = locations[this.taskInfo.path];
+    if (!taskPath) {
+      throw new Error(`Task ${this.taskInfo.path} is missing from ${taskLocationsFile}`);
+    }
+    return taskPath;
+  }
+
+  // Like the agent, pass each input's task.json default unless the test sets that input.
+  private taskEnvironment(taskPath: string): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    const definedVariables = Object.keys(env).map(name => name.toUpperCase());
+    const inputs: { name: string, defaultValue?: unknown }[] = readJsonSync(path.join(taskPath, 'task.json')).inputs ?? [];
+    for (const input of inputs) {
+      const variable = `INPUT_${input.name.replace(/\./g, '_').replace(/ /g, '_').toUpperCase()}`;
+      if (input.defaultValue !== undefined && definedVariables.indexOf(variable) < 0) {
+        env[variable] = String(input.defaultValue);
+      }
+    }
+    return env;
   }
 
   private setInputVariables(inputVariables: inputVariableDefinition[]): void {
@@ -74,29 +95,10 @@ export class TaskRunner {
       throw new Error(`Failed to run task: ${this.taskInfo.name}; stderr: ${this.taskResult.stderr}`);
     }
 
-    const extractedErrors = this.extractErrorTypeIssues(this.taskResult);
-    if (extractedErrors.length > 0) {
-      throw new Error(`tasks component test failed at: ${this.taskInfo.name} (loaded from: ${this.taskInfo.path})...\nstdout: ${this.taskResult.stdout}`);
+    const failures = findTaskFailures(`${this.taskResult.stdout}\n${this.taskResult.stderr}`);
+    if (failures.length > 0) {
+      throw new Error(`tasks functional test failed at: ${this.taskInfo.name} (loaded from: ${this.taskInfo.path}): ${failures.join(' | ')}\nstdout: ${this.taskResult.stdout}`);
     }
-  }
-
-  // useful regex tester https://regexkit.com/javascript-regex
-  private extractErrorTypeIssues(output: cp.SpawnSyncReturns<string>): string[] {
-    const regex = /^##vso\[task\.issue\s+type=error;\](.+$)/mi;
-
-    const stdoutMatches = output.stdout.match(regex);
-    const stderrMatches = output.stderr.match(regex);
-
-    if (stdoutMatches && stderrMatches) {
-      return [...stdoutMatches, ...stderrMatches];
-    }
-
-    const matches = stdoutMatches || stderrMatches;
-
-    if (matches)
-      debug('Error found: %O', matches[1]);
-
-    return matches || [];
   }
 
   private setOutputEnvironmentVariables(): inputVariableDefinition | undefined {
@@ -115,4 +117,23 @@ export class TaskRunner {
     const matches = stdout.match(regex);
     return matches || [];
   }
+}
+
+/**
+ * A failed task still exits with 0. It reports the failure with logging commands that can carry
+ * extra properties, e.g. ##vso[task.issue type=error;source=TaskInternal;]...
+ */
+export function findTaskFailures(output: string): string[] {
+  const failures: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const command = /^##vso\[task\.(issue|complete)\s+([^\]]*)\](.*)$/i.exec(line);
+    if (!command) {
+      continue;
+    }
+    const failed = command[1].toLowerCase() === 'issue' ? 'type=error' : 'result=failed';
+    if (command[2].toLowerCase().split(';').indexOf(failed) >= 0) {
+      failures.push(command[3]);
+    }
+  }
+  return failures;
 }

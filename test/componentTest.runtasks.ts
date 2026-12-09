@@ -1,15 +1,12 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { pathExistsSync, createReadStream, readdirSync, emptyDirSync, ensureDirSync } from 'fs-extra';
 import path = require('path');
 import os = require('os');
 import process = require('process');
-import * as cp from 'child_process';
 import { expect } from "chai";
-import unzip = require('unzip-stream');
 import { isRunningOnAgent } from '../src/params/auth/isRunningOnAgent';
-import { fail } from 'assert';
+import { AuthTypes, TaskInfo, TaskRunner, TaskTestBuilder } from './functional-test/functional-test-lib';
 
 if (process.env.NODE_ENV === 'development') {
   // create a .env file in root directory for testing locally with NODE_ENV = "development"
@@ -17,39 +14,10 @@ if (process.env.NODE_ENV === 'development') {
 }
 const testOutDir = 'out/test';
 
-// convince tasks-under-test to run as if they were launched on an AzDevOps agent:
-process.env['AGENT_JOBNAME'] = "AzDO job";
-
-// general authentication inputs
-const enum AuthTypes {
-  Legacy = "PowerPlatformEnvironment",
-  SPN = "PowerPlatformSPN",
-}
-const authType = AuthTypes.Legacy;
-process.env['INPUT_AUTHENTICATIONTYPE'] = authType;
-console.log(`Selected authN mode: ${process.env.INPUT_AUTHENTICATIONTYPE} `);
-
-// for inner dev loop facilitation, specify the below env variables to override the given defaults here:
-const username = process.env['PA_BT_ORG_USER'] ?? 'ppdevautomation@ppdevtools.onmicrosoft.com';
-const password = process.env['PA_BT_ORG_PASSWORD'];
-if (!password && (authType as AuthTypes) === AuthTypes.Legacy) {
-  throw new Error("Require PA_BT_ORG_PASSWORD env variable to be set!");
-}
+// Sets AGENT_JOBNAME, so tasks-under-test run as if they were launched on an AzDevOps agent, and the
+// service connection for the selected authN mode. PA_BT_ORG_* env variables override its defaults.
+const testBuilder = new TaskTestBuilder(AuthTypes.Legacy, path.resolve(__dirname, '..', 'out', 'packages'));
 const envUrl = process.env['PA_BT_ORG_URL'] ?? 'https://ppbt-comp-test.crm.dynamics.com';
-const appId = process.env['PA_BT_ORG_SPN_ID'] ?? '8a7729e0-2b71-4919-a89a-c789d0a9720a';
-const tenantId = process.env['PA_BT_ORG_SPN_TENANT_ID'] ?? '3041a058-5110-495a-a575-b2a5571d9eac';
-const clientSecret = process.env['PA_BT_ORG_SPNKEY'];
-if (!clientSecret && (authType as AuthTypes) === AuthTypes.SPN) {
-  throw new Error("Require PA_BT_ORG_SPNKEY env variable to be set!");
-}
-
-process.env['INPUT_POWERPLATFORMENVIRONMENT'] = "CDS_ORG";
-process.env['ENDPOINT_AUTH_CDS_ORG'] = `{ "parameters": { "username": "${username}", "password": "${password}" } }`;
-process.env['ENDPOINT_URL_CDS_ORG'] = envUrl;
-
-process.env['INPUT_PowerPlatformSpn'] = 'PP_SPN';
-process.env['ENDPOINT_AUTH_PP_SPN'] = `{ "parameters": { "applicationId": "${appId}", "tenantId": "${tenantId}", "clientSecret": "${clientSecret}" } }`;
-process.env['ENDPOINT_URL_PP_SPN'] = envUrl;
 
 //checker inputs
 process.env['INPUT_FilesToAnalyze'] = path.join(__dirname, 'Test-Data', 'componentsTestSolution_1_0_0_1.zip');
@@ -104,39 +72,22 @@ process.env['INPUT_Component'] = "account";
 process.env['INPUT_ComponentType'] = "1";
 
 // define tasks sequence
-interface taskInfo {
-  name: string;
-  path: string;
-}
-
-const outDir = path.resolve(__dirname, '..', 'out');
-const packagesRoot = path.resolve(outDir, 'packages');
-const packageToTest = readdirSync(packagesRoot)
-  .filter((file) => file.startsWith('microsoft-IsvExpTools.PowerPlatform-BuildTools-EXPERIMENTAL-') && file.endsWith('.vsix'))
-  .map(file => path.resolve(packagesRoot, file))
-  .slice(0, 1)[0];
-if (!pathExistsSync(packageToTest)) {
-  throw new Error(`Cannot run component tests before the tasks are packaged! Run 'gulp pack' first.`);
-}
-console.log(`Running component tests with .vsix package: ${packageToTest}...`);
-const tasksRoot = path.resolve(os.tmpdir(), 'pp-bt-test');
-
 const createEnv = 'create-environment';
 const deleteEnv = 'delete-environment';
-const tasks: taskInfo[] = [
-  { name: 'tool-installer', path: `${tasksRoot}/tasks/tool-installer/tool-installer-v2` },
-  { name: createEnv, path: `${tasksRoot}/tasks/create-environment/create-environment-v2` },
-  { name: 'who-am-i', path: `${tasksRoot}/tasks/whoami/whoami-v2` },
-  { name: 'unpack-solution', path: `${tasksRoot}/tasks/unpack-solution/unpack-solution-v2` },
-  { name: 'pack-solution', path: `${tasksRoot}/tasks/pack-solution/pack-solution-v2` },
-  { name: 'checker', path: `${tasksRoot}/tasks/checker/checker-v2` },
-  { name: 'deploy-package', path: `${tasksRoot}/tasks/deploy-package/deploy-package-v2` },
-  { name: 'import-solution', path: `${tasksRoot}/tasks/import-solution/import-solution-v2` },
-  { name: 'set-solution-version', path: `${tasksRoot}/tasks/set-solution-version/set-solution-version-v2` },
-  // { name: 'export-solution', path: `${tasksRoot}/tasks/export-solution/export-solution-v2` },
-  // { name: 'assign-user', path: `${tasksRoot}/tasks/assign-user/assign-user-v2` },
-  // { name: 'add-solution-component', path: `${tasksRoot}/tasks/add-solution-component/add-solution-component-v2` },
-  { name: deleteEnv, path: `${tasksRoot}/tasks/delete-environment/delete-environment-v2` },
+const tasks: TaskInfo[] = [
+  { name: 'tool-installer', path: '/tasks/tool-installer/tool-installer-v2' },
+  { name: createEnv, path: '/tasks/create-environment/create-environment-v2' },
+  { name: 'who-am-i', path: '/tasks/whoami/whoami-v2' },
+  { name: 'unpack-solution', path: '/tasks/unpack-solution/unpack-solution-v2' },
+  { name: 'pack-solution', path: '/tasks/pack-solution/pack-solution-v2' },
+  { name: 'checker', path: '/tasks/checker/checker-v2' },
+  { name: 'deploy-package', path: '/tasks/deploy-package/deploy-package-v2' },
+  { name: 'import-solution', path: '/tasks/import-solution/import-solution-v2' },
+  { name: 'set-solution-version', path: '/tasks/set-solution-version/set-solution-version-v2' },
+  // { name: 'export-solution', path: '/tasks/export-solution/export-solution-v2' },
+  // { name: 'assign-user', path: '/tasks/assign-user/assign-user-v2' },
+  // { name: 'add-solution-component', path: '/tasks/add-solution-component/add-solution-component-v2' },
+  { name: deleteEnv, path: '/tasks/delete-environment/delete-environment-v2' },
 ].filter(task => {
   if (os.platform() === 'win32') {
     return true;
@@ -146,22 +97,11 @@ const tasks: taskInfo[] = [
 });
 
 describe('Tasks component tests', () => {
-  const completedTasks: taskInfo[] = [];
+  const completedTasks: TaskInfo[] = [];
   before('Unzip experimental .vsix', function (done) {
     // needs to be function () definition; arrow definition will not correctly set the this context
     this.timeout(50 * 1000);
-    ensureDirSync(tasksRoot);
-    console.log(`Unzipping VSIX ${packageToTest} into folder: ${tasksRoot} ...`);
-    emptyDirSync(tasksRoot);
-    createReadStream(packageToTest)
-      .pipe(unzip.Extract({ path: tasksRoot }))
-      .on("close", () => {
-        done();
-        console.log('Unzip complete.');
-      })
-      .on("error", (error) => {
-        done(error);
-      });
+    testBuilder.initializeTestFiles(() => done());
   });
 
   it('## running context for component test tasks', () => {
@@ -169,33 +109,10 @@ describe('Tasks component tests', () => {
   });
 
   for (const task of tasks) {
-    it(`## task ${task.name} `, (done) => {
+    it(`## task ${task.name} `, () => {
       console.log(`>>> start testing ${task.name} (loaded from: ${task.path})...`);
-      try {
-        const res = cp.spawnSync('node', [task.path], { encoding: 'utf-8', cwd: tasksRoot });
-
-        if (res.status != 0) {
-          throw new Error(`Failed to run task: ${task.name}; stderr: ${res.stderr}`);
-        }
-
-        const issues = extractIssues(res.stdout);
-
-        if (issues[1] === 'error') {
-          throw new Error(`tasks component test failed at: ${task.name} (loaded from: ${task.path})...\nstdout: ${res.stdout}`);
-        }
-
-        const setVars = extractSetVars(res.stdout);
-        if (setVars[1]) {
-          const varName = setVars[1].split(';')[0];
-          const varValue = setVars[2];
-          console.debug(`Setting pipeline var: ${varName} to: ${varValue}`);
-          process.env[varName] = varValue;
-        }
-        completedTasks.push(task);
-        done();
-      } catch (error) {
-        fail(`Failed to run task: ${task.name}; error: ${error}`)
-      }
+      new TaskRunner(task, testBuilder.taskRootPath).runTask();
+      completedTasks.push(task);
     }).timeout(10 * 60 * 1000);
   }
 
@@ -205,27 +122,17 @@ describe('Tasks component tests', () => {
   })
 });
 
-function extractIssues(output: string): string[] {
-  const regex = /^##vso\[task\.issue\s+type=(\S+);\](.+$)/m;
-
-  const matches = output.match(regex);
-  return matches || ['', ''];
-}
-
-function extractSetVars(output: string): string[] {
-  const regex = /^##vso\[task\.setvariable\s+variable=(\S+);\](.+$)/m;
-
-  const matches = output.match(regex);
-  return matches || [];
-}
-
-function cleanupEnvironmentIfDeleteIsNotRun(completedTasks: taskInfo[]): void {
+function cleanupEnvironmentIfDeleteIsNotRun(completedTasks: TaskInfo[]): void {
   const createTaskFoundCompleted = completedTasks.find(t => t.name === createEnv);
   const deleteTaskCompleted = completedTasks.find(t => t.name === deleteEnv);
   const deleteTaskFound = tasks.find(t => t.name === deleteEnv);
   if (createTaskFoundCompleted && !deleteTaskCompleted && deleteTaskFound) {
     console.log(`>>> Attempting to cleaning up environment(${envUrl})...`);
-    cp.spawnSync('node', [deleteTaskFound.path], { encoding: 'utf-8', cwd: tasksRoot });
+    try {
+      new TaskRunner(deleteTaskFound, testBuilder.taskRootPath).runTask();
+    } catch (error) {
+      console.log(`>>> Cleanup failed: ${error}`);
+    }
     console.log(`>>> Attempting to clean up environment(${envUrl})... done`);
   }
 }

@@ -23,10 +23,18 @@ jobs:
       contents: read
       packages: read # restore @microsoft/powerplatform-cli-wrapper from GitHub Packages
     strategy:
+      # let every leg finish: a cancelled leg never deletes the environment it created
+      fail-fast: false
+      # each leg creates an environment in the shared test tenant
+      max-parallel: 2
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
+        # current agents run the tasks on Node 24; older agents run them on Node 20
+        node:
+          - 20
+          - 24
 
     steps:
       - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
@@ -41,7 +49,7 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@3235b876344d2a9aa001b8d1453c930bba69e610 # v3.9.1
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           registry-url: https://npm.pkg.github.com
 
       - name: Configure npm
@@ -76,10 +84,13 @@ jobs:
           PA_BT_ORG_PASSWORD: ${{ secrets.PA_BT_ORG_PASSWORD }}
           PR_NUMBER: ${{ github.event.number }}
           RUN_ID: ${{ github.run_id }}
+          # Node 22.18+ strips TypeScript types itself and rejects `import x = require()` in the
+          # mocha tests; leave .ts files to ts-node instead.
+          NODE_OPTIONS: ${{ matrix.node >= 22 && '--no-experimental-strip-types' || '' }}
 
       - name: Upload PAC CLI logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pac-cli-log ${{ matrix.os }}
-          path: out/pp-bt-test/tasks/tool-installer/**/pac*/tools/logs/pac-log.txt
+          name: pac-cli-log ${{ matrix.os }} node${{ matrix.node }}
+          path: out/pp-bt-test/_work/_tasks/PowerPlatformToolInstaller_*/**/pac*/tools/logs/pac-log.txt
