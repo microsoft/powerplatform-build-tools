@@ -94,7 +94,7 @@ cli-wrapper: src/actions/exportSolution.ts
 | File | Purpose |
 |------|---------|
 | `src/tasks/<name>/<name>-v2/index.ts` | Task entry point — reads inputs, calls cli-wrapper action |
-| `src/tasks/<name>/<name>-v2/task.json` | Declares all task inputs, metadata, and execution config — execution handler is `Node20_1` (primary) + `Node16` (fallback) |
+| `src/tasks/<name>/<name>-v2/task.json` | Declares all task inputs, metadata, and execution config — execution handlers are `Node24` (preferred) + `Node20_1` and `Node16` (fallbacks for agents older than 4.265.1, which don't know `Node24`) |
 | `src/host/BuildToolsHost.ts` | Implements `IHostAbstractions` — wraps `tl.getInput()`, artifact store |
 | `src/host/BuildToolsRunnerParams.ts` | Implements `RunnerParameters` — pac path, logger, agent string |
 | `src/host/CliLocator.ts` | Finds pac.exe/pac binary path by platform (win32 vs linux) |
@@ -180,6 +180,12 @@ During re-resolution it hits `npm.pkg.github.com` for `@microsoft/*` packages.
 - All tasks require `tool-installer` to run first — it sets `POWERPLATFORMTOOLS_PACCLIPATH`
 - Check `CliLocator.ts` for the exact path resolution logic
 - On Linux: pac binary needs execute permissions — `CliLocator.ts` sets them via `chmod`
+
+### Task fails: "No compatible Node.js version available for host execution. Handler type: Node20_1HandlerData"
+**Source:** GitHub #1530
+**Cause:** The agent has no runner for any handler the task declares. The `pipelines-agent` package ships without Node 20, so a task that declares only `Node20_1` + `Node16` fails before it starts.
+**Fix:** Every `task.json` declares a `Node24` handler; agents 4.265.1+ pick it over `Node20_1`.
+**Workaround on extension versions without the fix:** set `AGENT_RESTRICT_EOL_NODE_VERSIONS=true` as a pipeline variable or agent environment variable, so the agent runs Node 20 handlers on Node 24.
 
 ### Task fails: "auth create failed" or authentication errors
 **Layer:** cli-wrapper `authenticate.ts` or pac CLI auth
