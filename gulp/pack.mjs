@@ -147,6 +147,14 @@ async function copyDependencies() {
   const binFolder = path.resolve("bin");
   const toolInstallerFolder = `${stagingDir}/tasks/tool-installer/tool-installer-v2`;
 
+  const targetOs = (argv.os || argv.targetOs || '').toLowerCase();
+
+  await Promise.all([
+    fs.copy(binFolder, `${toolInstallerFolder}/bin`, { recursive: true, filter: createBinFileFilter(binFolder, targetOs) }),
+  ]);
+}
+
+export function createBinFileFilter(binFolder, targetOs) {
   // Exclude the two nested _rels/.rels files that cause ESRP vsixsigntool.exe to fail
   // with error 0x80510005. These are OPC metadata artifacts left behind when the pac CLI
   // NuGet packages are extracted — they reference non-existent targets and confuse the
@@ -156,14 +164,30 @@ async function copyDependencies() {
     path.join("pac", "_rels", ".rels"),
     path.join("pac_linux", "_rels", ".rels"),
   ]);
-  const binFileFilter = (src) => {
+  return (src) => {
     const rel = path.relative(binFolder, src);
-    return !EXCLUDED_BIN_FILES.has(rel);
-  };
+    if (EXCLUDED_BIN_FILES.has(rel)) {
+      return false;
+    }
 
-  await Promise.all([
-    fs.copy(binFolder, `${toolInstallerFolder}/bin`, { recursive: true, filter: binFileFilter }),
-  ]);
+    // Support targeting a specific OS for Azure DevOps Server 100MB limit (#1443, #1191)
+    if ((targetOs === 'win32' || targetOs === 'windows') && rel.startsWith('pac_linux')) {
+      return false;
+    }
+    if (targetOs === 'linux' && rel.startsWith('pac') && !rel.startsWith('pac_linux')) {
+      return false;
+    }
+
+    // PAC templates include XML files and native dependencies for multiple architectures.
+    // Keep them even in OS-specific packages so supported commands and agents still work.
+    if (
+      src.endsWith('.pdb') ||
+      src.endsWith('.dylib')
+    ) {
+      return false;
+    }
+    return true;
+  };
 }
 
 function updateOverview(overviewFile, versionString) {
