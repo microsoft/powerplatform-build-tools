@@ -39,7 +39,7 @@ jobs:
           dotnet-version: 6.0.x
 
       - name: Setup Node.js environment
-        uses: actions/setup-node@3235b876344d2a9aa001b8d1453c930bba69e610 # v3.9.1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           registry-url: https://npm.pkg.github.com
