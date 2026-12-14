@@ -16,6 +16,12 @@ Each tasks wraps the existing [Power Platform CLI](https://aka.ms/PowerPlatformC
 
 ![High level architecture](docs/assets/images/architecture.png)
 
+## Build an OS-specific extension
+
+To build a smaller VSIX for Azure DevOps Server, run `npm run prepare-pack`, then run `npm run pack:server` for Windows agents or `npm run pack:server-linux` for Linux agents.
+The packages are written to `out/packages` and support only the selected agent operating system.
+Use `npm run pack` to include both Windows and Linux agents.
+
 ## Feedback & Questions
 
 For additional support: https://learn.microsoft.com/en-us/power-platform/admin/get-help-support
