@@ -22,6 +22,7 @@ Please use the issues tracker in the home repo: <https://github.com/microsoft/po
 # Release Notes
 
 {{NextReleaseVersion}}:
+- tasks can now run on the Node 24 runner, so they work on Azure Pipelines agents that ship only Node 24; older agents keep using Node 20 [#1530](https://github.com/microsoft/powerplatform-build-tools/issues/1530)
 - pac CLI 2.14, [Release Notes on nuget.org](https://www.nuget.org/packages/Microsoft.PowerApps.CLI/2.14.1#releasenotes-body-tab)
 
 2.0.145:

@@ -80,6 +80,9 @@
     }
   ],
   "execution": {
+    "Node24": {
+      "target": "index.js"
+    },
     "Node20_1": {
       "target": "index.js"
     },
