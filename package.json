@@ -61,7 +61,7 @@
     "node-fetch": "^3.3.2",
     "path-parse": "^1.0.7",
     "ps-list": "^8.1.1",
-    "release-it": "^19.2.4",
+    "release-it": "^21.2.0",
     "rewiremock": "^3.14.5",
     "sinon": "^16.1.0",
     "sinon-chai": "^3.6.0",
@@ -116,7 +116,7 @@
     "brace-expansion": "^2.1.7",
     "debug": "^4.3.5",
     "fs-extra": "^11.3.4",
-    "semver": "^7.7.4",
+    "semver": "^7.8.6",
     "unzip-stream": "^0.3.4"
   },
   "bundleDependencies": [
